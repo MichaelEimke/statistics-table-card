@@ -154,3 +154,33 @@ for (const missing of ['zero', 'strict']) {
   ]}), /circular dependency/);
 }
 console.log('PASS missing-as-zero default, strict overrides, empty months, zero readings, formulas, totals, comparisons, exports and validation');
+
+const averageConfig = {hide_empty: true, show_average: true, entities: [
+  {entity: 'sensor.a', id: 'a', name: 'A', yoy: 'raw'},
+  {entity: 'sensor.b', id: 'b', name: 'B'},
+  {entity: 'sensor.none', id: 'none', name: 'None'},
+  {type: 'derived', id: 'ratio', name: 'Ratio', formula: 'a / b'},
+]};
+const averageData = {
+  'sensor.a': [point(0, 10), point(1, 20), point(2, 0), point(0, 4, 2025), point(1, 8, 2025)],
+  'sensor.b': [point(0, 10), point(1, 5), point(2, null)],
+};
+const average = card(averageConfig);
+average._data = averageData;
+average._update();
+assert.match(average.shadowRoot.innerHTML, /<td>Average<\/td>\s*<td>10\.0<div class="yoy yoy-up">▲ \+4\.0<\/div><\/td><td>7\.5<\/td><td>—<\/td><td>2\.5<\/td>/);
+average.shadowRoot.getElementById('btn-copy').click();
+assert.deepEqual(sandbox.exported.split('\n').slice(-2), ['Total\t30.0\t15.0\t\t2.0', 'Average\t10.0\t7.5\t\t2.5']);
+const averageLabels = card({...averageConfig, labels: {average: '<Avg>'}});
+averageLabels._update();
+assert.match(averageLabels.shadowRoot.innerHTML, /<td>&lt;Avg&gt;<\/td>/);
+const averageGerman = card({...averageConfig, language: 'de'});
+averageGerman._update();
+assert.match(averageGerman.shadowRoot.innerHTML, /<td>Durchschnitt<\/td>/);
+const noAverage = card({...averageConfig, show_average: undefined});
+noAverage._data = averageData;
+noAverage._update();
+assert.doesNotMatch(noAverage.shadowRoot.innerHTML, /<td>Average<\/td>/);
+noAverage.shadowRoot.getElementById('btn-copy').click();
+assert.doesNotMatch(sandbox.exported, /Average/);
+console.log('PASS optional average row, missing months, derived columns, comparison, labels and export');

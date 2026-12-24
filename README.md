@@ -10,7 +10,7 @@ A custom Lovelace card for Home Assistant that displays long-term statistics gro
 
 - One row per month, one column per entity
 - Derived columns with safe formulas
-- Totals row at the bottom
+- Totals row at the bottom, with an optional average row
 - Previous / next year navigation
 - Month-over-month and year-over-year change indicators per entity
 - Horizontal scroll with sticky month column when many entities are configured
@@ -107,6 +107,7 @@ entities:
 | `title` | string | `Monthly Statistics` | Card title |
 | `year` | number | current year | Initial year; omit to default to current year |
 | `hide_empty` | boolean | `false` | Hide months where all entity values are absent |
+| `show_average` | boolean | `false` | Show a row with the monthly average of each column below the totals row |
 | `missing` | `zero` \| `strict` | `zero` | How derived formulas handle missing sensor inputs. Can be overridden per derived column. |
 | `language` | string | HA user language | Language for month names, labels and number formatting (e.g. `de`, `fr`, `en-GB`). Defaults to the language and number format set in your HA profile. |
 | `month_format` | `short` \| `long` \| `numeric` \| `2-digit` | `short` | How month names are displayed (`Jan` / `Januar` / `1` / `01`) |
@@ -225,7 +226,7 @@ labels:
   months: [Jan, Feb, Mär, Apr, Mai, Jun, Jul, Aug, Sep, Okt, Nov, Dez]
 ```
 
-Available label keys: `month`, `total`, `loading`, `fetch_error`, `export`, `copy_tsv`, `copied`, `download_csv`, `months`.
+Available label keys: `month`, `total`, `average`, `loading`, `fetch_error`, `export`, `copy_tsv`, `copied`, `download_csv`, `months`.
 
 ## Notes
 
@@ -233,6 +234,7 @@ Available label keys: `month`, `total`, `loading`, `fetch_error`, `export`, `cop
 - Months with no recorded data show `—`
 - Division returns `—` when the denominator is zero, or when it is missing in strict mode
 - Formula-based totals are calculated from the totals of the referenced columns, not by summing the monthly formula results
+- The average row (`show_average: true`) is the mean of the monthly values shown in each column, including derived columns. Months showing `—` are not counted; the current, still incomplete month is
 - Derived columns can reference any column by `id` or by base `entity` ID
 - Circular references between derived columns are rejected
 - Future years are not navigable

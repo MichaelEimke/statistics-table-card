@@ -10,12 +10,12 @@ const SUPPORTED_FUNCTIONS = ['abs', 'min', 'max'];
 const MONTH_FORMATS = ['short', 'long', 'numeric', '2-digit'];
 
 const TRANSLATIONS = {
-  en: { month: 'Month', total: 'Total', loading: 'Loading…', fetch_error: 'Failed to fetch statistics', export: 'Export', copy_tsv: 'Copy as TSV', copied: 'Copied!', download_csv: 'Download CSV' },
-  de: { month: 'Monat', total: 'Summe', loading: 'Lädt…', fetch_error: 'Statistiken konnten nicht geladen werden', export: 'Exportieren', copy_tsv: 'Als TSV kopieren', copied: 'Kopiert!', download_csv: 'CSV herunterladen' },
-  fr: { month: 'Mois', total: 'Total', loading: 'Chargement…', fetch_error: 'Impossible de charger les statistiques', export: 'Exporter', copy_tsv: 'Copier en TSV', copied: 'Copié !', download_csv: 'Télécharger CSV' },
-  it: { month: 'Mese', total: 'Totale', loading: 'Caricamento…', fetch_error: 'Impossibile caricare le statistiche', export: 'Esporta', copy_tsv: 'Copia come TSV', copied: 'Copiato!', download_csv: 'Scarica CSV' },
-  es: { month: 'Mes', total: 'Total', loading: 'Cargando…', fetch_error: 'No se pudieron cargar las estadísticas', export: 'Exportar', copy_tsv: 'Copiar como TSV', copied: '¡Copiado!', download_csv: 'Descargar CSV' },
-  nl: { month: 'Maand', total: 'Totaal', loading: 'Laden…', fetch_error: 'Statistieken konden niet worden geladen', export: 'Exporteren', copy_tsv: 'Kopiëren als TSV', copied: 'Gekopieerd!', download_csv: 'CSV downloaden' },
+  en: { month: 'Month', total: 'Total', average: 'Average', loading: 'Loading…', fetch_error: 'Failed to fetch statistics', export: 'Export', copy_tsv: 'Copy as TSV', copied: 'Copied!', download_csv: 'Download CSV' },
+  de: { month: 'Monat', total: 'Summe', average: 'Durchschnitt', loading: 'Lädt…', fetch_error: 'Statistiken konnten nicht geladen werden', export: 'Exportieren', copy_tsv: 'Als TSV kopieren', copied: 'Kopiert!', download_csv: 'CSV herunterladen' },
+  fr: { month: 'Mois', total: 'Total', average: 'Moyenne', loading: 'Chargement…', fetch_error: 'Impossible de charger les statistiques', export: 'Exporter', copy_tsv: 'Copier en TSV', copied: 'Copié !', download_csv: 'Télécharger CSV' },
+  it: { month: 'Mese', total: 'Totale', average: 'Media', loading: 'Caricamento…', fetch_error: 'Impossibile caricare le statistiche', export: 'Esporta', copy_tsv: 'Copia come TSV', copied: 'Copiato!', download_csv: 'Scarica CSV' },
+  es: { month: 'Mes', total: 'Total', average: 'Promedio', loading: 'Cargando…', fetch_error: 'No se pudieron cargar las estadísticas', export: 'Exportar', copy_tsv: 'Copiar como TSV', copied: '¡Copiado!', download_csv: 'Descargar CSV' },
+  nl: { month: 'Maand', total: 'Totaal', average: 'Gemiddelde', loading: 'Laden…', fetch_error: 'Statistieken konden niet worden geladen', export: 'Exporteren', copy_tsv: 'Kopiëren als TSV', copied: 'Gekopieerd!', download_csv: 'CSV downloaden' },
 };
 
 function escapeHtml(value) {
@@ -72,6 +72,7 @@ class StatisticsTableCard extends HTMLElement {
     this._config = {
       title: config.title || 'Monthly Statistics',
       hide_empty: config.hide_empty ?? false,
+      show_average: config.show_average ?? false,
       language: config.language || null,
       month_format: config.month_format || 'short',
       labels: config.labels || {},
@@ -543,6 +544,14 @@ class StatisticsTableCard extends HTMLElement {
     return totals;
   }
 
+  // Mean of the monthly values in each column; months without a value are not counted
+  _buildAverages(rows, entities, key) {
+    return entities.map((_, index) => {
+      const values = rows.map(row => row[key][index]).filter(Number.isFinite);
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    });
+  }
+
   _update() {
     const root = this.shadowRoot;
 
@@ -582,17 +591,26 @@ class StatisticsTableCard extends HTMLElement {
       return;
     }
 
-    const { entities, title, hide_empty } = this._config;
+    const { entities, title, hide_empty, show_average } = this._config;
     const allRows = this._buildRows();
     const rows = hide_empty
       ? allRows.filter(row => row.values.some(v => v !== null && !isNaN(v)))
       : allRows;
     const currentYear = new Date().getFullYear();
 
-    const totals = this._buildTotals(rows, entities, 'values');
-    const prevTotals = allRows[0].prev
-      ? this._buildTotals(rows, entities, 'prev')
-      : null;
+    const hasPrev = !!allRows[0].prev;
+    const footerRows = [{
+      label: this._t('total'),
+      values: this._buildTotals(rows, entities, 'values'),
+      prev: hasPrev ? this._buildTotals(rows, entities, 'prev') : null,
+    }];
+    if (show_average) {
+      footerRows.push({
+        label: this._t('average'),
+        values: this._buildAverages(rows, entities, 'values'),
+        prev: hasPrev ? this._buildAverages(rows, entities, 'prev') : null,
+      });
+    }
 
     const currentMonth = new Date().getMonth();
     const isCurrentYear = this._year === currentYear;
@@ -762,6 +780,7 @@ class StatisticsTableCard extends HTMLElement {
           color: var(--primary-text-color);
           font-variant-numeric: tabular-nums;
         }
+        tfoot tr + tr td { border-top-width: 1px; }
         tfoot td:first-child {
           text-align: left;
           padding-left: 16px;
@@ -891,14 +910,16 @@ class StatisticsTableCard extends HTMLElement {
                 `).join('')}
               </tbody>
               <tfoot>
-                <tr>
-                  <td>${escapeHtml(this._t('total'))}</td>
-                  ${visibleCols.map(i => {
-                    const t = totals[i];
-                    const yoy = prevTotals ? this._yoyHtml(t, prevTotals[i], entities[i]) : '';
-                    return `<td>${this._fmt(t, entities[i].decimals)}${yoy}</td>`;
-                  }).join('')}
-                </tr>
+                ${footerRows.map(row => `
+                  <tr>
+                    <td>${escapeHtml(row.label)}</td>
+                    ${visibleCols.map(i => {
+                      const v = row.values[i];
+                      const yoy = row.prev ? this._yoyHtml(v, row.prev[i], entities[i]) : '';
+                      return `<td>${this._fmt(v, entities[i].decimals)}${yoy}</td>`;
+                    }).join('')}
+                  </tr>
+                `).join('')}
               </tfoot>
             </table>
           </div>
@@ -950,7 +971,7 @@ class StatisticsTableCard extends HTMLElement {
         const value = values[i];
         return value !== null && !isNaN(value) ? value.toFixed(entities[i].decimals) : '';
       })];
-      return [header, ...rows.map(row => exportRow(row.label, row.values)), exportRow(this._t('total'), totals)];
+      return [header, ...[...rows, ...footerRows].map(row => exportRow(row.label, row.values))];
     };
 
     root.getElementById('btn-copy').addEventListener('click', () => {
