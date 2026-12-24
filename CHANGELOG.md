@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added `show_average` to show a row with the monthly average of each column below
+  the totals row. It is also included in exports.
+
 ## v0.4.0 - 2026-12-06
 
 - Missing sensor inputs count as zero in formulas by default. Set `missing: strict`
