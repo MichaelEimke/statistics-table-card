@@ -6,6 +6,7 @@
   the totals row. It is also included in exports.
 - Added `period: months` and `months` (default 12) to show the most recent months
   instead of a calendar year.
+- Added `include_current_month: false` to leave out the current, still incomplete month.
 - Added `total_interval` and `average_interval` to insert totals and averages at
   regular intervals, and `show_total` to hide the total at the end. `quarter`,
   `half_year` and `year` follow the calendar year; numbers count from the first month shown.

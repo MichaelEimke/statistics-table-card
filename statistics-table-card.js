@@ -106,6 +106,7 @@ class StatisticsTableCard extends HTMLElement {
       hide_empty: config.hide_empty ?? false,
       period,
       months: parseMonthCount(config.months ?? 12, 'months'),
+      include_current_month: config.include_current_month ?? true,
       show_total: config.show_total ?? true,
       show_average: config.show_average ?? false,
       total_interval: parseInterval(config.total_interval, 'total_interval'),
@@ -180,8 +181,9 @@ class StatisticsTableCard extends HTMLElement {
   // First month and number of months currently displayed
   _period() {
     if (this._config.period === 'year') return { first: this._year * 12, count: 12 };
-    const count = this._config.months;
-    return { first: this._currentMonthIndex() - this._monthOffset - count + 1, count };
+    const { months: count, include_current_month } = this._config;
+    const last = this._currentMonthIndex() - (include_current_month ? 0 : 1) - this._monthOffset;
+    return { first: last - count + 1, count };
   }
 
   _canGoForward() {
@@ -663,7 +665,7 @@ class StatisticsTableCard extends HTMLElement {
         let start = position;
         while (start > 0 && intervalOf(interval, start - 1) === current) start--;
         const intervalRows = rows.filter(r => r.position >= start && r.position <= position);
-        if (!intervalRows.length) return; // all months hidden by hide_empty
+        if (!intervalRows.length) return; // all months hidden
         result.push(this._summaryRow(type, intervalRows, `${this._t(type)} ${this._rangeLabel(first + start, first + position)}`));
       });
     }
@@ -709,17 +711,17 @@ class StatisticsTableCard extends HTMLElement {
       return;
     }
 
-    const { entities, title, hide_empty, show_total, show_average, period } = this._config;
+    const { entities, title, hide_empty, show_total, show_average, period, include_current_month } = this._config;
+    const currentMonth = this._currentMonthIndex();
     const allRows = this._buildRows();
-    const rows = hide_empty
-      ? allRows.filter(row => row.values.some(v => v !== null && !isNaN(v)))
-      : allRows;
+    const rows = allRows.filter(row =>
+      (include_current_month || row.month !== currentMonth)
+      && (!hide_empty || row.values.some(v => v !== null && !isNaN(v))));
     const bodyRows = this._insertIntervalRows(rows);
     const footerRows = [];
     if (show_total) footerRows.push(this._summaryRow('total', rows, this._t('total')));
     if (show_average) footerRows.push(this._summaryRow('average', rows, this._t('average')));
 
-    const currentMonth = this._currentMonthIndex();
     const { first, count } = this._period();
     const isYear = period === 'year';
     const periodLabel = isYear ? String(this._year) : this._rangeLabel(first, first + count - 1);

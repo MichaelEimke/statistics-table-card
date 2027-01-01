@@ -219,6 +219,22 @@ assert.deepEqual(exportLines(rollingCard({months: 2, show_total: false})), ['Jan
 assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter'})), ['Jan 2026=37', 'Feb 2026=38', 'Total=75']);
 assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter', show_total: false})),
   ['Jan 2026=37', 'Feb 2026=38', 'Total Jan 2026 – Feb 2026=75']);
+// The current month can be left out; rolling periods keep their length
+assert.deepEqual(exportLines(rollingCard({months: 2, include_current_month: false, show_average: true})),
+  ['Dec 2025=36', 'Jan 2026=37', 'Total=73', 'Average=37']);
+assert.deepEqual(exportLines(rollingCard({period: 'year', hide_empty: true, include_current_month: false, total_interval: 'quarter'})),
+  ['Jan=37', 'Total Jan – Mar=37', 'Total=37']);
+const noCurrent = rollingCard({period: 'year', hide_empty: true, include_current_month: false});
+noCurrent._update();
+assert.match(noCurrent.shadowRoot.innerHTML, /<td>Total<\/td>\s*<td>37<div class="yoy yoy-up">▲ \+12</, 'previous-year total covers the same months');
+// In January the current year has no completed month yet
+assert.deepEqual(exportLines(rollingCard({period: 'year', hide_empty: true, include_current_month: false,
+  entities: ['sensor.y']}, 2026 * 12)), ['Total=']);
+// Past years are unaffected
+const pastYear = rollingCard({period: 'year', include_current_month: false});
+pastYear._year = 2025;
+assert.equal(exportLines(pastYear).length, 13);
+
 // Named intervals follow the calendar year, numbers count from the first month of the period
 const summaryLines = config => exportLines(rollingCard({show_total: false, ...config})).filter(line => /^(Total|Average)/.test(line));
 assert.deepEqual(summaryLines({months: 8, total_interval: 'quarter'}), [

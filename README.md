@@ -107,7 +107,8 @@ entities:
 |--------|------|---------|-------------|
 | `title` | string | `Monthly Statistics` | Card title |
 | `period` | `year` \| `months` | `year` | Show a calendar year, or the most recent months. See [Rolling months](#rolling-months) |
-| `months` | number | `12` | Number of months shown with `period: months`, including the current month |
+| `months` | number | `12` | Number of months shown with `period: months`, including the current month unless `include_current_month` is `false` |
+| `include_current_month` | boolean | `true` | Set to `false` to leave out the current, still incomplete month. See [Current month](#current-month) |
 | `year` | number | current year | Initial year with `period: year`; omit to default to current year |
 | `hide_empty` | boolean | `false` | Hide months where all entity values are absent |
 | `show_total` | boolean | `true` | Show the total of the whole period at the end |
@@ -132,8 +133,19 @@ entities:
   - sensor.total_energy
 ```
 
-The period ends with the current, still incomplete month. Month labels include
+The period ends with the current month, or with the previous one if
+`include_current_month` is `false`. Month labels include
 the year, and the arrows move by the configured number of months.
+
+### Current month
+
+The current month is still incomplete, which lowers averages and distorts comparisons
+with the previous year. Set `include_current_month: false` to leave it out of the
+table, all totals and averages, and exports:
+
+- With `period: months`, the period ends with the previous month and still shows
+  the full number of `months`.
+- With `period: year`, the row of the current month is hidden.
 
 ### Interval totals and averages
 
@@ -280,7 +292,7 @@ Available label keys: `month`, `total`, `average`, `loading`, `fetch_error`, `ex
 - Months with no recorded data show `—`
 - Division returns `—` when the denominator is zero, or when it is missing in strict mode
 - Formula-based totals are calculated from the totals of the referenced columns, not by summing the monthly formula results
-- Average rows are the mean of the monthly values shown in each column, including derived columns. Months showing `—` are not counted; the current, still incomplete month is
+- Average rows are the mean of the monthly values shown in each column, including derived columns. Months showing `—` are not counted; the current, still incomplete month is, unless `include_current_month` is `false`
 - Derived columns can reference any column by `id` or by base `entity` ID
 - Circular references between derived columns are rejected
 - Month-over-month change is not shown for the first month of the displayed period
