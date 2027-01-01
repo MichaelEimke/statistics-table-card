@@ -219,6 +219,18 @@ assert.deepEqual(exportLines(rollingCard({months: 2, show_total: false})), ['Jan
 assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter'})), ['Jan 2026=37', 'Feb 2026=38', 'Total=75']);
 assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter', show_total: false})),
   ['Jan 2026=37', 'Feb 2026=38', 'Total Jan 2026 – Feb 2026=75']);
+// Named intervals follow the calendar year, numbers count from the first month of the period
+const summaryLines = config => exportLines(rollingCard({show_total: false, ...config})).filter(line => /^(Total|Average)/.test(line));
+assert.deepEqual(summaryLines({months: 8, total_interval: 'quarter'}), [
+  'Total Jul 2025 – Sep 2025=96', 'Total Oct 2025 – Dec 2025=105', 'Total Jan 2026 – Feb 2026=75']);
+assert.deepEqual(summaryLines({months: 7, total_interval: 'quarter', average_interval: 'half_year'}), [
+  'Total Aug 2025 – Sep 2025=65', 'Total Oct 2025 – Dec 2025=105', 'Average Aug 2025 – Dec 2025=34',
+  'Total Jan 2026 – Feb 2026=75', 'Average Jan 2026 – Feb 2026=38']);
+assert.deepEqual(summaryLines({months: 7, total_interval: 3}), [
+  'Total Aug 2025 – Oct 2025=99', 'Total Nov 2025 – Jan 2026=108', 'Total Feb 2026=38']);
+assert.deepEqual(summaryLines({months: 12, show_total: true, total_interval: 'year'}), [
+  'Total Mar 2025 – Dec 2025=315', 'Total Jan 2026 – Feb 2026=75', 'Total=390']);
+assert.deepEqual(summaryLines({months: 12, show_total: true, total_interval: 12}), ['Total=390']);
 assert.deepEqual(exportLines(rollingCard({period: 'year', hide_empty: true, total_interval: 'half_year'})),
   ['Jan=37', 'Feb=38', 'Total Jan – Jun=75', 'Total=75']);
 

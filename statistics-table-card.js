@@ -9,7 +9,8 @@ console.info(
 const SUPPORTED_FUNCTIONS = ['abs', 'min', 'max'];
 const MONTH_FORMATS = ['short', 'long', 'numeric', '2-digit'];
 const PERIODS = ['year', 'months'];
-const INTERVAL_NAMES = { quarter: 3, half_year: 6, year: 12 };
+// Named intervals follow the calendar year; plain numbers count from the first displayed month
+const CALENDAR_INTERVALS = { quarter: 3, half_year: 6, year: 12 };
 
 const TRANSLATIONS = {
   en: { month: 'Month', total: 'Total', average: 'Average', loading: 'Loading…', fetch_error: 'Failed to fetch statistics', export: 'Export', copy_tsv: 'Copy as TSV', copied: 'Copied!', download_csv: 'Download CSV' },
@@ -36,12 +37,12 @@ function parseMonthCount(value, option) {
 
 function parseInterval(value, option) {
   if (value === undefined || value === null || value === false) return null;
-  if (Object.hasOwn(INTERVAL_NAMES, value)) return INTERVAL_NAMES[value];
+  if (Object.hasOwn(CALENDAR_INTERVALS, value)) return { months: CALENDAR_INTERVALS[value], calendar: true };
   const count = Number(value);
   if (value === true || !Number.isInteger(count) || count < 1) {
-    throw new Error(`statistics-table-card: ${option} must be a number of months or one of ${Object.keys(INTERVAL_NAMES).join(', ')}`);
+    throw new Error(`statistics-table-card: ${option} must be a number of months or one of ${Object.keys(CALENDAR_INTERVALS).join(', ')}`);
   }
-  return count;
+  return { months: count, calendar: false };
 }
 
 // Months are counted continuously (year * 12 + month) so periods can span several years
@@ -638,23 +639,29 @@ class StatisticsTableCard extends HTMLElement {
   }
 
   // Month rows with the interval totals/averages inserted after the last month of each interval.
-  // Intervals count from the first month of the period, so the last one can be shorter.
+  // Only displayed months are included, so the first and last interval can be shorter.
   _insertIntervalRows(rows) {
     const { first, count } = this._period();
     const { show_total, show_average, total_interval, average_interval } = this._config;
+    // Number of the interval a month belongs to; month numbers are multiples of 12 in January,
+    // which aligns calendar intervals with the calendar year
+    const intervalOf = ({ months, calendar }, position) => Math.floor((calendar ? first + position : position) / months);
     const summaries = [
       { type: 'total', interval: total_interval, atEnd: show_total },
       { type: 'average', interval: average_interval, atEnd: show_average },
       // An interval covering the whole period would only repeat the row at the end
-    ].filter(({ interval, atEnd }) => interval && !(atEnd && interval >= count));
+    ].filter(({ interval, atEnd }) => interval
+      && !(atEnd && intervalOf(interval, 0) === intervalOf(interval, count - 1)));
 
     const result = [];
     for (let position = 0; position < count; position++) {
       const row = rows.find(r => r.position === position);
       if (row) result.push(row);
       summaries.forEach(({ type, interval }) => {
-        if ((position + 1) % interval !== 0 && position !== count - 1) return;
-        const start = position - position % interval;
+        const current = intervalOf(interval, position);
+        if (position !== count - 1 && intervalOf(interval, position + 1) === current) return;
+        let start = position;
+        while (start > 0 && intervalOf(interval, start - 1) === current) start--;
         const intervalRows = rows.filter(r => r.position >= start && r.position <= position);
         if (!intervalRows.length) return; // all months hidden by hide_empty
         result.push(this._summaryRow(type, intervalRows, `${this._t(type)} ${this._rangeLabel(first + start, first + position)}`));

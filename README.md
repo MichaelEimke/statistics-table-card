@@ -112,7 +112,7 @@ entities:
 | `hide_empty` | boolean | `false` | Hide months where all entity values are absent |
 | `show_total` | boolean | `true` | Show the total of the whole period at the end |
 | `show_average` | boolean | `false` | Show the monthly average of the whole period at the end |
-| `total_interval` | number \| `quarter` \| `half_year` \| `year` | — | Also insert a total after every interval of this many months. See [Interval totals and averages](#interval-totals-and-averages) |
+| `total_interval` | number \| `quarter` \| `half_year` \| `year` | — | Also insert a total after every calendar quarter, half-year or year, or after every given number of months. See [Interval totals and averages](#interval-totals-and-averages) |
 | `average_interval` | number \| `quarter` \| `half_year` \| `year` | — | Same for the monthly average |
 | `missing` | `zero` \| `strict` | `zero` | How derived formulas handle missing sensor inputs. Can be overridden per derived column. |
 | `language` | string | HA user language | Language for month names, labels and number formatting (e.g. `de`, `fr`, `en-GB`). Defaults to the language and number format set in your HA profile. |
@@ -148,16 +148,16 @@ months: 12
 show_total: true           # total of all 12 months at the end
 total_interval: 3          # and a total every 3 months
 show_average: false        # no average at the end
-average_interval: half_year # but one every 6 months
+average_interval: half_year # but one per calendar half-year
 entities:
   - sensor.total_energy
 ```
 
-- `quarter`, `half_year` and `year` are aliases for `3`, `6` and `12`.
-- Intervals count from the first month of the period. In a calendar year, `quarter`
-  therefore matches the calendar quarters; with `period: months` it usually does not.
-- If the period does not divide evenly, the last interval is shorter. Its label shows
-  the months it covers.
+- `quarter`, `half_year` and `year` follow the calendar year: rows appear after March,
+  June, September and December, after June and December, or after December.
+- A number counts months from the first month of the period, independent of the calendar year.
+- Only displayed months are included. If the period starts or ends within an interval,
+  that interval is shorter. Its label shows the months it covers.
 - An interval as long as the whole period is skipped when the same row is already shown at the end.
 
 ### Entity options

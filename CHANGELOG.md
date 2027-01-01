@@ -7,7 +7,8 @@
 - Added `period: months` and `months` (default 12) to show the most recent months
   instead of a calendar year.
 - Added `total_interval` and `average_interval` to insert totals and averages at
-  regular intervals, and `show_total` to hide the total at the end.
+  regular intervals, and `show_total` to hide the total at the end. `quarter`,
+  `half_year` and `year` follow the calendar year; numbers count from the first month shown.
 
 ## v0.4.0 - 2026-12-06
 
