@@ -8,6 +8,8 @@ console.info(
 
 const SUPPORTED_FUNCTIONS = ['abs', 'min', 'max'];
 const MONTH_FORMATS = ['short', 'long', 'numeric', '2-digit'];
+const PERIODS = ['year', 'months'];
+const INTERVAL_NAMES = { quarter: 3, half_year: 6, year: 12 };
 
 const TRANSLATIONS = {
   en: { month: 'Month', total: 'Total', average: 'Average', loading: 'Loading…', fetch_error: 'Failed to fetch statistics', export: 'Export', copy_tsv: 'Copy as TSV', copied: 'Copied!', download_csv: 'Download CSV' },
@@ -24,11 +26,35 @@ function escapeHtml(value) {
   })[char]);
 }
 
+function parseMonthCount(value, option) {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error(`statistics-table-card: ${option} must be a positive whole number`);
+  }
+  return count;
+}
+
+function parseInterval(value, option) {
+  if (value === undefined || value === null || value === false) return null;
+  if (Object.hasOwn(INTERVAL_NAMES, value)) return INTERVAL_NAMES[value];
+  const count = Number(value);
+  if (value === true || !Number.isInteger(count) || count < 1) {
+    throw new Error(`statistics-table-card: ${option} must be a number of months or one of ${Object.keys(INTERVAL_NAMES).join(', ')}`);
+  }
+  return count;
+}
+
+// Months are counted continuously (year * 12 + month) so periods can span several years
+function monthStart(index) {
+  return new Date(Math.floor(index / 12), index % 12, 1);
+}
+
 class StatisticsTableCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
     this._year = new Date().getFullYear();
+    this._monthOffset = 0; // months between the end of the displayed period and now (period: months)
     this._hass = null;
     this._config = null;
     this._loading = false;
@@ -69,10 +95,20 @@ class StatisticsTableCard extends HTMLElement {
     if (config.month_format !== undefined && !MONTH_FORMATS.includes(config.month_format)) {
       throw new Error(`statistics-table-card: month_format must be one of ${MONTH_FORMATS.join(', ')}`);
     }
+    const period = config.period ?? 'year';
+    if (!PERIODS.includes(period)) {
+      throw new Error(`statistics-table-card: period must be one of ${PERIODS.join(', ')}`);
+    }
+    this._monthOffset = 0;
     this._config = {
       title: config.title || 'Monthly Statistics',
       hide_empty: config.hide_empty ?? false,
+      period,
+      months: parseMonthCount(config.months ?? 12, 'months'),
+      show_total: config.show_total ?? true,
       show_average: config.show_average ?? false,
+      total_interval: parseInterval(config.total_interval, 'total_interval'),
+      average_interval: parseInterval(config.average_interval, 'average_interval'),
       language: config.language || null,
       month_format: config.month_format || 'short',
       labels: config.labels || {},
@@ -135,6 +171,33 @@ class StatisticsTableCard extends HTMLElement {
     };
   }
 
+  _currentMonthIndex() {
+    const now = new Date();
+    return now.getFullYear() * 12 + now.getMonth();
+  }
+
+  // First month and number of months currently displayed
+  _period() {
+    if (this._config.period === 'year') return { first: this._year * 12, count: 12 };
+    const count = this._config.months;
+    return { first: this._currentMonthIndex() - this._monthOffset - count + 1, count };
+  }
+
+  _canGoForward() {
+    return this._config.period === 'year'
+      ? this._year < new Date().getFullYear()
+      : this._monthOffset > 0;
+  }
+
+  _navigate(direction) {
+    if (this._config.period === 'year') {
+      this._year += direction;
+    } else {
+      this._monthOffset = Math.max(0, this._monthOffset - direction * this._config.months);
+    }
+    this._fetchAndRender();
+  }
+
   async _fetchAndRender() {
     if (!this._hass || !this._config) return;
 
@@ -144,8 +207,9 @@ class StatisticsTableCard extends HTMLElement {
 
     try {
       const needsYoy = this._config.entities.some(e => e.yoy);
-      const startTime = new Date(needsYoy ? this._year - 1 : this._year, 0, 1).toISOString();
-      const endTime = new Date(this._year + 1, 0, 1).toISOString();
+      const { first, count } = this._period();
+      const startTime = monthStart(needsYoy ? first - 12 : first).toISOString();
+      const endTime = monthStart(first + count).toISOString();
       const statIds = this._config.entities
         .filter(e => e.type === 'entity')
         .map(e => e.entity);
@@ -462,14 +526,29 @@ class StatisticsTableCard extends HTMLElement {
     });
   }
 
+  _monthYearLabel(index) {
+    const month = this._monthLabels()[index % 12];
+    const year = Math.floor(index / 12);
+    // "2 2026" would be hard to read, so numeric months become "2/2026"
+    return `${month}${/^\d+$/.test(month) ? '/' : ' '}${year}`;
+  }
+
+  _rangeLabel(first, last) {
+    const label = index => (this._config.period === 'year'
+      ? this._monthLabels()[index % 12]
+      : this._monthYearLabel(index));
+    return first === last ? label(first) : `${label(first)} – ${label(last)}`;
+  }
+
   _buildRows() {
     const { entities } = this._config;
     const needsYoy = entities.some(e => e.yoy);
-    const monthLabels = this._monthLabels();
+    const { first, count } = this._period();
 
-    const rows = Array.from({ length: 12 }, (_, m) => ({
-      monthIndex: m,
-      label: monthLabels[m],
+    const rows = Array.from({ length: count }, (_, position) => ({
+      position,
+      month: first + position,
+      label: this._rangeLabel(first + position, first + position),
       values: new Array(entities.length).fill(undefined),
       prev: needsYoy ? new Array(entities.length).fill(undefined) : null,
     }));
@@ -479,13 +558,11 @@ class StatisticsTableCard extends HTMLElement {
       const points = this._data[e.entity] || [];
       points.forEach(point => {
         const date = new Date(point.start);
-        const year = date.getFullYear();
-        const month = date.getMonth();
-        if (year === this._year) {
-          rows[month].values[colIdx] = point.change ?? null;
-        } else if (needsYoy && year === this._year - 1) {
-          rows[month].prev[colIdx] = point.change ?? null;
-        }
+        const position = date.getFullYear() * 12 + date.getMonth() - first;
+        const value = point.change ?? null;
+        // In periods longer than a year, a month can be both displayed and the previous year of a later month
+        if (rows[position]) rows[position].values[colIdx] = value;
+        if (needsYoy && rows[position + 12]) rows[position + 12].prev[colIdx] = value;
       });
     });
 
@@ -552,6 +629,40 @@ class StatisticsTableCard extends HTMLElement {
     });
   }
 
+  _summaryRow(type, rows, label) {
+    const { entities } = this._config;
+    const build = key => (type === 'total'
+      ? this._buildTotals(rows, entities, key)
+      : this._buildAverages(rows, entities, key));
+    return { summary: true, label, values: build('values'), prev: rows[0]?.prev ? build('prev') : null };
+  }
+
+  // Month rows with the interval totals/averages inserted after the last month of each interval.
+  // Intervals count from the first month of the period, so the last one can be shorter.
+  _insertIntervalRows(rows) {
+    const { first, count } = this._period();
+    const { show_total, show_average, total_interval, average_interval } = this._config;
+    const summaries = [
+      { type: 'total', interval: total_interval, atEnd: show_total },
+      { type: 'average', interval: average_interval, atEnd: show_average },
+      // An interval covering the whole period would only repeat the row at the end
+    ].filter(({ interval, atEnd }) => interval && !(atEnd && interval >= count));
+
+    const result = [];
+    for (let position = 0; position < count; position++) {
+      const row = rows.find(r => r.position === position);
+      if (row) result.push(row);
+      summaries.forEach(({ type, interval }) => {
+        if ((position + 1) % interval !== 0 && position !== count - 1) return;
+        const start = position - position % interval;
+        const intervalRows = rows.filter(r => r.position >= start && r.position <= position);
+        if (!intervalRows.length) return; // all months hidden by hide_empty
+        result.push(this._summaryRow(type, intervalRows, `${this._t(type)} ${this._rangeLabel(first + start, first + position)}`));
+      });
+    }
+    return result;
+  }
+
   _update() {
     const root = this.shadowRoot;
 
@@ -591,29 +702,20 @@ class StatisticsTableCard extends HTMLElement {
       return;
     }
 
-    const { entities, title, hide_empty, show_average } = this._config;
+    const { entities, title, hide_empty, show_total, show_average, period } = this._config;
     const allRows = this._buildRows();
     const rows = hide_empty
       ? allRows.filter(row => row.values.some(v => v !== null && !isNaN(v)))
       : allRows;
-    const currentYear = new Date().getFullYear();
+    const bodyRows = this._insertIntervalRows(rows);
+    const footerRows = [];
+    if (show_total) footerRows.push(this._summaryRow('total', rows, this._t('total')));
+    if (show_average) footerRows.push(this._summaryRow('average', rows, this._t('average')));
 
-    const hasPrev = !!allRows[0].prev;
-    const footerRows = [{
-      label: this._t('total'),
-      values: this._buildTotals(rows, entities, 'values'),
-      prev: hasPrev ? this._buildTotals(rows, entities, 'prev') : null,
-    }];
-    if (show_average) {
-      footerRows.push({
-        label: this._t('average'),
-        values: this._buildAverages(rows, entities, 'values'),
-        prev: hasPrev ? this._buildAverages(rows, entities, 'prev') : null,
-      });
-    }
-
-    const currentMonth = new Date().getMonth();
-    const isCurrentYear = this._year === currentYear;
+    const currentMonth = this._currentMonthIndex();
+    const { first, count } = this._period();
+    const isYear = period === 'year';
+    const periodLabel = isYear ? String(this._year) : this._rangeLabel(first, first + count - 1);
 
     // Hidden columns stay in values/totals so formulas can use them; they are only skipped when rendering/exporting
     const visibleCols = entities.map((_, i) => i).filter(i => !entities[i].hidden);
@@ -665,6 +767,7 @@ class StatisticsTableCard extends HTMLElement {
         .year-nav button[disabled] { opacity: 0.2; cursor: default; }
         .year-label {
           min-width: 44px;
+          white-space: nowrap;
           text-align: center;
           font-weight: 700;
           font-size: 14px;
@@ -739,6 +842,9 @@ class StatisticsTableCard extends HTMLElement {
           font-weight: 700;
           box-shadow: inset 3px 0 var(--primary-color, #1976d2);
         }
+
+        tbody tr.summary-row { --row-background: var(--table-hover); }
+        tbody tr.summary-row td { font-weight: 600; }
 
         td {
           background: var(--row-background, var(--table-surface));
@@ -880,8 +986,8 @@ class StatisticsTableCard extends HTMLElement {
             </div>
             <div class="year-nav">
               <button id="btn-prev">&#8249;</button>
-              <span class="year-label">${this._year}</span>
-              <button id="btn-next" ${this._year >= currentYear ? 'disabled' : ''}>&#8250;</button>
+              <span class="year-label">${escapeHtml(periodLabel)}</span>
+              <button id="btn-next" ${this._canGoForward() ? '' : 'disabled'}>&#8250;</button>
             </div>
           </div>
         </div>
@@ -895,14 +1001,14 @@ class StatisticsTableCard extends HTMLElement {
                 </tr>
               </thead>
               <tbody>
-                ${rows.map(row => `
-                  <tr class="${isCurrentYear && row.monthIndex === currentMonth ? 'current-month' : ''}">
+                ${bodyRows.map(row => `
+                  <tr class="${row.summary ? 'summary-row' : row.month === currentMonth ? 'current-month' : ''}">
                     <td>${escapeHtml(row.label)}</td>
                     ${visibleCols.map(i => {
                       const v = row.values[i];
                       const hasVal = v !== null && !isNaN(v);
                       const yoy = this._yoyHtml(v, row.prev ? row.prev[i] : null, entities[i]);
-                      const momPrev = row.monthIndex > 0 ? allRows[row.monthIndex - 1].values[i] : null;
+                      const momPrev = row.position > 0 ? allRows[row.position - 1].values[i] : null;
                       const mom = entities[i].mom ? this._deltaHtml(v, momPrev, entities[i], entities[i].mom) : '';
                       return `<td class="${hasVal ? 'has-value' : 'no-value'}">${this._fmt(v, entities[i].decimals)}${yoy}${mom}</td>`;
                     }).join('')}
@@ -927,17 +1033,9 @@ class StatisticsTableCard extends HTMLElement {
       </ha-card>
     `;
 
-    root.getElementById('btn-prev').addEventListener('click', () => {
-      this._year--;
-      this._fetchAndRender();
-    });
-
-    const btnNext = root.getElementById('btn-next');
-    if (this._year < currentYear) {
-      btnNext.addEventListener('click', () => {
-        this._year++;
-        this._fetchAndRender();
-      });
+    root.getElementById('btn-prev').addEventListener('click', () => this._navigate(-1));
+    if (this._canGoForward()) {
+      root.getElementById('btn-next').addEventListener('click', () => this._navigate(1));
     }
 
     const fallbackCopy = (text, onDone) => {
@@ -971,7 +1069,7 @@ class StatisticsTableCard extends HTMLElement {
         const value = values[i];
         return value !== null && !isNaN(value) ? value.toFixed(entities[i].decimals) : '';
       })];
-      return [header, ...[...rows, ...footerRows].map(row => exportRow(row.label, row.values))];
+      return [header, ...[...bodyRows, ...footerRows].map(row => exportRow(row.label, row.values))];
     };
 
     root.getElementById('btn-copy').addEventListener('click', () => {
@@ -991,9 +1089,11 @@ class StatisticsTableCard extends HTMLElement {
     root.getElementById('btn-download').addEventListener('click', () => {
       const csv = buildExportData().map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
       const blob = new Blob([csv], { type: 'text/csv' });
+      const isoMonth = index => `${Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, '0')}`;
+      const filePeriod = isYear ? this._year : `${isoMonth(first)}_${isoMonth(first + count - 1)}`;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `${title.replace(/\s+/g, '_')}_${this._year}.csv`;
+      a.download = `${title.replace(/\s+/g, '_')}_${filePeriod}.csv`;
       a.click();
       URL.revokeObjectURL(a.href);
       exportMenu.classList.remove('open');
