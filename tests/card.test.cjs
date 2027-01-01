@@ -184,3 +184,60 @@ assert.doesNotMatch(noAverage.shadowRoot.innerHTML, /<td>Average<\/td>/);
 noAverage.shadowRoot.getElementById('btn-copy').click();
 assert.doesNotMatch(sandbox.exported, /Average/);
 console.log('PASS optional average row, missing months, derived columns, comparison, labels and export');
+
+// Rolling months and interval rows, with "now" fixed to February 2026
+function rollingCard(config, now = 2026 * 12 + 1) {
+  const c = card({period: 'months', entities: [{entity: 'sensor.x', name: 'X', decimals: 0, yoy: 'raw'}], ...config});
+  c._currentMonthIndex = () => now;
+  c._data = {'sensor.x': Array.from({length: 36}, (_, i) => point(i % 12, i + 1, 2023 + Math.floor(i / 12)))
+    .concat([point(0, 37), point(1, 38)])};
+  return c;
+}
+function exportLines(c) {
+  c._update();
+  c.shadowRoot.getElementById('btn-copy').click();
+  return sandbox.exported.split('\n').slice(1).map(line => line.replace('\t', '='));
+}
+const rolling = rollingCard({});
+const rollingRows = rolling._buildRows();
+assert.equal(rollingRows.length, 12);
+assert.equal(rollingRows[0].label, 'Mar 2025');
+assert.equal(rollingRows[11].label, 'Feb 2026');
+assert.deepEqual([rollingRows[0].values[0], rollingRows[0].prev[0]], [27, 15]);
+const longRows = rollingCard({months: 24})._buildRows();
+assert.deepEqual([longRows[0].values[0], longRows[12].values[0], longRows[12].prev[0]], [15, 27, 15]);
+assert.equal(rollingCard({months: 1, month_format: 'numeric'})._buildRows()[0].label, '2/2026');
+
+assert.deepEqual(exportLines(rollingCard({months: 5, total_interval: 3, average_interval: 2, show_average: true})), [
+  'Oct 2025=34', 'Nov 2025=35', 'Average Oct 2025 – Nov 2025=35',
+  'Dec 2025=36', 'Total Oct 2025 – Dec 2025=105',
+  'Jan 2026=37', 'Average Dec 2025 – Jan 2026=37',
+  'Feb 2026=38', 'Total Jan 2026 – Feb 2026=75', 'Average Feb 2026=38',
+  'Total=180', 'Average=36',
+]);
+assert.deepEqual(exportLines(rollingCard({months: 2, show_total: false})), ['Jan 2026=37', 'Feb 2026=38']);
+assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter'})), ['Jan 2026=37', 'Feb 2026=38', 'Total=75']);
+assert.deepEqual(exportLines(rollingCard({months: 2, total_interval: 'quarter', show_total: false})),
+  ['Jan 2026=37', 'Feb 2026=38', 'Total Jan 2026 – Feb 2026=75']);
+assert.deepEqual(exportLines(rollingCard({period: 'year', hide_empty: true, total_interval: 'half_year'})),
+  ['Jan=37', 'Feb=38', 'Total Jan – Jun=75', 'Total=75']);
+
+(async () => {
+  const c = rollingCard({months: 6});
+  const requests = [];
+  const data = c._data;
+  c._hass.callWS = async request => { requests.push(request); return data; };
+  await c._fetchAndRender();
+  assert.equal(requests[0].start_time, new Date(2024, 8, 1).toISOString(), 'includes the previous year for yoy');
+  assert.equal(requests[0].end_time, new Date(2026, 2, 1).toISOString());
+  assert.equal(c._canGoForward(), false);
+  c._navigate(-1);
+  assert.equal(c._buildRows()[5].label, 'Aug 2025');
+  assert.equal(c._canGoForward(), true);
+  c._navigate(1);
+  assert.equal(c._buildRows()[5].label, 'Feb 2026');
+  for (const bad of [{period: 'week'}, {months: 0}, {months: 1.5}, {total_interval: 'weekly'}, {average_interval: -3}, {total_interval: true}]) {
+    assert.throws(() => rollingCard(bad), /statistics-table-card: /);
+  }
+  console.log('PASS rolling months, interval totals/averages, navigation, option validation');
+})().catch(error => { console.error(error); process.exit(1); });

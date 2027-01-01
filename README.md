@@ -1,6 +1,6 @@
 # Statistics Table Card
 
-A custom Lovelace card for Home Assistant that displays long-term statistics grouped by month in a table, with year navigation.
+A custom Lovelace card for Home Assistant that displays long-term statistics grouped by month in a table, for a calendar year or the most recent months.
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
@@ -10,8 +10,9 @@ A custom Lovelace card for Home Assistant that displays long-term statistics gro
 
 - One row per month, one column per entity
 - Derived columns with safe formulas
-- Totals row at the bottom, with an optional average row
-- Previous / next year navigation
+- Calendar year or a rolling number of months
+- Total and average rows at the end, at regular intervals (e.g. every 3 months), or both
+- Previous / next period navigation
 - Month-over-month and year-over-year change indicators per entity
 - Horizontal scroll with sticky month column when many entities are configured
 - Export data as TSV (copy to clipboard) or CSV download
@@ -105,14 +106,59 @@ entities:
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `title` | string | `Monthly Statistics` | Card title |
-| `year` | number | current year | Initial year; omit to default to current year |
+| `period` | `year` \| `months` | `year` | Show a calendar year, or the most recent months. See [Rolling months](#rolling-months) |
+| `months` | number | `12` | Number of months shown with `period: months`, including the current month |
+| `year` | number | current year | Initial year with `period: year`; omit to default to current year |
 | `hide_empty` | boolean | `false` | Hide months where all entity values are absent |
-| `show_average` | boolean | `false` | Show a row with the monthly average of each column below the totals row |
+| `show_total` | boolean | `true` | Show the total of the whole period at the end |
+| `show_average` | boolean | `false` | Show the monthly average of the whole period at the end |
+| `total_interval` | number \| `quarter` \| `half_year` \| `year` | — | Also insert a total after every interval of this many months. See [Interval totals and averages](#interval-totals-and-averages) |
+| `average_interval` | number \| `quarter` \| `half_year` \| `year` | — | Same for the monthly average |
 | `missing` | `zero` \| `strict` | `zero` | How derived formulas handle missing sensor inputs. Can be overridden per derived column. |
 | `language` | string | HA user language | Language for month names, labels and number formatting (e.g. `de`, `fr`, `en-GB`). Defaults to the language and number format set in your HA profile. |
 | `month_format` | `short` \| `long` \| `numeric` \| `2-digit` | `short` | How month names are displayed (`Jan` / `Januar` / `1` / `01`) |
 | `labels` | map | — | Override individual texts, see [Localization](#localization) |
 | `entities` | list | **required** | Columns to display |
+
+### Rolling months
+
+Set `period: months` to show the most recent months instead of a calendar year:
+
+```yaml
+type: custom:statistics-table-card
+period: months
+months: 12   # optional, default: 12
+entities:
+  - sensor.total_energy
+```
+
+The period ends with the current, still incomplete month. Month labels include
+the year, and the arrows move by the configured number of months.
+
+### Interval totals and averages
+
+`show_total` and `show_average` control the rows at the end of the table.
+`total_interval` and `average_interval` insert additional rows between the months.
+All four can be combined freely:
+
+```yaml
+type: custom:statistics-table-card
+period: months
+months: 12
+show_total: true           # total of all 12 months at the end
+total_interval: 3          # and a total every 3 months
+show_average: false        # no average at the end
+average_interval: half_year # but one every 6 months
+entities:
+  - sensor.total_energy
+```
+
+- `quarter`, `half_year` and `year` are aliases for `3`, `6` and `12`.
+- Intervals count from the first month of the period. In a calendar year, `quarter`
+  therefore matches the calendar quarters; with `period: months` it usually does not.
+- If the period does not divide evenly, the last interval is shorter. Its label shows
+  the months it covers.
+- An interval as long as the whole period is skipped when the same row is already shown at the end.
 
 ### Entity options
 
@@ -234,10 +280,11 @@ Available label keys: `month`, `total`, `average`, `loading`, `fetch_error`, `ex
 - Months with no recorded data show `—`
 - Division returns `—` when the denominator is zero, or when it is missing in strict mode
 - Formula-based totals are calculated from the totals of the referenced columns, not by summing the monthly formula results
-- The average row (`show_average: true`) is the mean of the monthly values shown in each column, including derived columns. Months showing `—` are not counted; the current, still incomplete month is
+- Average rows are the mean of the monthly values shown in each column, including derived columns. Months showing `—` are not counted; the current, still incomplete month is
 - Derived columns can reference any column by `id` or by base `entity` ID
 - Circular references between derived columns are rejected
-- Future years are not navigable
+- Month-over-month change is not shown for the first month of the displayed period
+- Future periods are not navigable
 - Copy to clipboard uses `execCommand` fallback on non-HTTPS origins
 
 ## Contributing

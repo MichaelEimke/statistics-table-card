@@ -4,6 +4,10 @@
 
 - Added `show_average` to show a row with the monthly average of each column below
   the totals row. It is also included in exports.
+- Added `period: months` and `months` (default 12) to show the most recent months
+  instead of a calendar year.
+- Added `total_interval` and `average_interval` to insert totals and averages at
+  regular intervals, and `show_total` to hide the total at the end.
 
 ## v0.4.0 - 2026-12-06
 
